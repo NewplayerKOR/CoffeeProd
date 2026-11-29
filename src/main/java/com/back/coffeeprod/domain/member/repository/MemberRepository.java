@@ -20,6 +20,12 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
 
     Optional<Member> findByEmail(String email);
 
+    @Query("select m from Member m where lower(trim(m.email)) = :email")
+    Optional<Member> findByNormalizedEmail(@org.springframework.data.repository.query.Param("email") String email);
+
+    @Query("select (count(m) > 0) from Member m where lower(trim(m.email)) = :email")
+    boolean existsByNormalizedEmail(@org.springframework.data.repository.query.Param("email") String email);
+
     // 전체 회원 대상
     boolean existsByEmail(String email);
 

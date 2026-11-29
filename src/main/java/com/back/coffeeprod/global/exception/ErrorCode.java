@@ -25,6 +25,7 @@ public enum ErrorCode {
     INVALID_PASSWORD(401, "비밀번호가 일치하지 않습니다."),
     DUPLICATE_EMAIL(409, "이미 사용 중인 이메일입니다."),
     DUPLICATE_NICKNAME(409, "이미 사용 중인 닉네임입니다."),
+    SIGNUP_EMAIL_INVALID(400, "이메일 인증을 다시 진행해 주세요."),
     WITHDRAW_MEMBER(401, "탈퇴한 회원입니다."),
     SUSPENDED_MEMBER(403, "정지된 회원입니다."),
 

@@ -22,9 +22,10 @@ import org.springframework.web.bind.annotation.*;
 public class AuthController {
 
     private final MemberService memberService;
+    private final com.back.coffeeprod.domain.member.service.SignupEmailService signupEmailService;
 
     // 회원가입
-    @Operation(summary = "회원가입", description = "이메일, 비밀번호, 이름, 닉네임으로 회원가입합니다.")
+    @Operation(summary = "회원가입", description = "이메일 인증 권한, 비밀번호, 이름, 닉네임으로 회원가입합니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "회원가입 성공"),
             @ApiResponse(responseCode = "409", description = "이메일 또는 닉네임 중복")
@@ -33,7 +34,9 @@ public class AuthController {
     public ResponseEntity<CommonResponse<MemberDto.Response>> signUp(
             @Valid @RequestBody MemberDto.SignupRequest request) {
 
-        return ResponseEntity.ok(CommonResponse.success(memberService.join(request)));
+        signupEmailService.consume(request.getEmail(), request.getTransactionId(), request.getGrant());
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(CommonResponse.success(memberService.join(request)));
     }
 
     // 로그인
@@ -92,24 +95,4 @@ public class AuthController {
         return ResponseEntity.ok(CommonResponse.success(200, "로그아웃 되었습니다."));
     }
 
-    // 이메일 중복 확인
-    @Operation(
-            summary = "이메일 중복 확인",
-            description = """
-                    회원가입 전 이메일 중복 여부를 확인 합니다.
-                    - available: true -> 사용 가능한 이메일
-                    - available: false -> 이미 사용중인 이메일
-                    - 탈퇴 회원의 이메일은 사용 가능으로 처리
-                    """
-    )
-    @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "조회 성공"),
-    })
-    @GetMapping("/check-email")
-    public ResponseEntity<CommonResponse<MemberDto.EmailCheckResponse>> checkEmail(
-            @RequestParam String email) {
-
-        boolean available = memberService.checkEmail(email);
-        return ResponseEntity.ok(CommonResponse.success(new MemberDto.EmailCheckResponse(available)));
-    }
 }

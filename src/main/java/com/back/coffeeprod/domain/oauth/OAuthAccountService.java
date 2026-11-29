@@ -3,6 +3,8 @@ package com.back.coffeeprod.domain.oauth;
 import com.back.coffeeprod.domain.member.entity.*;
 import com.back.coffeeprod.domain.member.dto.MemberDto;
 import com.back.coffeeprod.domain.member.repository.MemberRepository;
+import com.back.coffeeprod.domain.member.service.MemberEmail;
+import com.back.coffeeprod.domain.member.service.MemberRegistration;
 import com.back.coffeeprod.global.exception.*;
 import com.back.coffeeprod.global.security.jwt.JwtUtil;
 import com.back.coffeeprod.global.security.service.RefreshTokenService;
@@ -62,12 +64,13 @@ public class OAuthAccountService {
     public MemberDto.TokenResponse signup(String id,Map<String,String> tx,String email,String name,String nickname,String grant) {
         if(!"LOGIN".equals(tx.get("purpose")))throw new CustomException(ErrorCode.OAUTH_TRANSACTION_INVALID);
         if(account(tx).isPresent())throw new CustomException(ErrorCode.OAUTH_CONFLICT);
-        if(members.existsByEmail(email))throw new CustomException(ErrorCode.DUPLICATE_EMAIL);
+        email = MemberEmail.normalize(email);
+        if(members.existsByNormalizedEmail(email))throw new CustomException(ErrorCode.DUPLICATE_EMAIL);
         if(members.existsByNickname(nickname))throw new CustomException(ErrorCode.DUPLICATE_NICKNAME);
-        if(!Boolean.parseBoolean(tx.get("verified")) || !email.equals(tx.get("email")))
+        if(!Boolean.parseBoolean(tx.get("verified")) || !email.equals(MemberEmail.normalize(tx.get("email"))))
             emailVerification.consume(EmailVerificationService.Purpose.OAUTH_SIGNUP_EMAIL,email,id,grant);
         claim(id);
-        Member m=members.saveAndFlush(Member.builder().email(email).name(name).nickname(nickname).password(null).role(Role.USER).build());
+        Member m=MemberRegistration.save(members, Member.builder().email(email).name(name).nickname(nickname).password(null).role(Role.USER).build());
         accounts.saveAndFlush(new SocialAccount(m,tx.get("provider"),tx.get("subjectHash")));
         return tokens(m);
     }

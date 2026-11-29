@@ -11,7 +11,7 @@ import java.util.*;
 
 @Service
 public class EmailVerificationService {
-    public enum Purpose { PASSWORD_RESET, OAUTH_SIGNUP_EMAIL }
+    public enum Purpose { PASSWORD_RESET, OAUTH_SIGNUP_EMAIL, LOCAL_SIGNUP_EMAIL }
     private final AuthStore store; private final MailSender sender; private final OAuthSettings settings;
     private static final SecureRandom RANDOM=new SecureRandom();
     public EmailVerificationService(AuthStore store,MailSender sender,OAuthSettings settings) {this.store=store;this.sender=sender;this.settings=settings;}
@@ -19,6 +19,9 @@ public class EmailVerificationService {
         if(settings.getVerificationSecret().length()<32) throw new CustomException(ErrorCode.AUTH_PROVIDER_UNAVAILABLE);
         try {var mac=Mac.getInstance("HmacSHA256");mac.init(new SecretKeySpec(settings.getVerificationSecret().getBytes(StandardCharsets.UTF_8),"HmacSHA256"));return HexFormat.of().formatHex(mac.doFinal(text.getBytes(StandardCharsets.UTF_8)));}
         catch(java.security.GeneralSecurityException e){throw new IllegalStateException(e);}
+    }
+    public String ownerBinding(Purpose purpose, String email) {
+        return digest(purpose + ":" + email);
     }
     private String binding(Purpose purpose,String email,String transaction) {return digest(purpose+":"+email.trim().toLowerCase(Locale.ROOT)+":"+transaction);}
     public void send(Purpose purpose,String email,String transaction,String ip) {
@@ -79,7 +82,11 @@ public class EmailVerificationService {
     }
     public void consume(Purpose purpose,String email,String transaction,String grant) {
         String expected=binding(purpose,email,transaction);
-        String actual=grant==null?null:store.consume("emailgrant:"+grant);
-        if(!expected.equals(actual))throw new CustomException(ErrorCode.OAUTH_CONFIRMATION_REQUIRED);
+        String actual = grant == null ? null : store.eval("""
+                if redis.call('GET',KEYS[1]) ~= ARGV[1] then return 'INVALID' end
+                redis.call('DEL',KEYS[1])
+                return 'OK'
+                """, List.of("auth:emailgrant:" + grant), expected);
+        if (!"OK".equals(actual))throw new CustomException(ErrorCode.OAUTH_CONFIRMATION_REQUIRED);
     }
 }

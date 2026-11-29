@@ -81,9 +81,10 @@ public class SecurityConfig {
                         // 인증 없이 접근할 인증 API를 설정함
                         .requestMatchers(
                                 "/api/v1/auth/signup",
+                                "/api/v1/auth/signup/email/send",
+                                "/api/v1/auth/signup/email/verify",
                                 "/api/v1/auth/login",
-                                "/api/v1/auth/reissue",
-                                "/api/v1/auth/check-email"
+                                "/api/v1/auth/reissue"
                         ).permitAll()
                         .requestMatchers("/api/v1/auth/oauth/**", "/api/v1/auth/password-reset/**").permitAll()
                         .requestMatchers(

@@ -29,12 +29,12 @@ public class MemberService {
     @Transactional
     public MemberDto.Response join(MemberDto.SignupRequest request) {
         // 이메일 중복 검증
-        if (memberRepository.existsByEmailAndStatus(request.getEmail(), MemberStatus.ACTIVE)) {
+        if (memberRepository.existsByNormalizedEmail(request.getEmail())) {
             throw new CustomException(ErrorCode.DUPLICATE_EMAIL);
         }
 
         // 닉네임 중복 검증
-        if (memberRepository.existsByNicknameAndStatus(request.getNickname(), MemberStatus.ACTIVE)) {
+        if (memberRepository.existsByNickname(request.getNickname())) {
             throw new CustomException(ErrorCode.DUPLICATE_NICKNAME);
         }
 
@@ -48,13 +48,13 @@ public class MemberService {
                 .role(Role.USER) // 기본 역할은 USER
                 .build();
 
-        return new MemberDto.Response(memberRepository.save(member));
+        return new MemberDto.Response(MemberRegistration.save(memberRepository, member));
     }
 
     // 로그인
     public MemberDto.TokenResponse login(MemberDto.LoginRequest request) {
         // 이메일로 회원 조회 (실패 시 통합 에러)
-        Member member = memberRepository.findByEmail(request.getEmail())
+        Member member = memberRepository.findByNormalizedEmail(MemberEmail.normalize(request.getEmail()))
                 .orElseThrow(() -> new CustomException(ErrorCode.INVALID_CREDENTIALS));
 
         // 비밀번호 검증 (실패 시 통합 에러)
@@ -131,13 +131,6 @@ public class MemberService {
         refreshTokenService.delete(memberId);
     }
 
-    // 이메일 중복 확인
-    public boolean checkEmail(String email) {
-        // ACTIVE 회원 중 동일 이메일 존재 여부 반환
-        // true -> 사용가능 (중복 없음)
-        // false -> 사용불가 (중복 있음)
-        return !memberRepository.existsByEmailAndStatus(email, MemberStatus.ACTIVE);
-    }
 
     // 내 정보 조회
     public MemberDto.Response getMyInfo(Long memberId) {

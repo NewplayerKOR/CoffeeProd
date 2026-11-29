@@ -4,7 +4,10 @@ import com.back.coffeeprod.domain.member.entity.Grade;
 import com.back.coffeeprod.domain.member.entity.Member;
 import com.back.coffeeprod.domain.member.entity.MemberStatus;
 import com.back.coffeeprod.domain.member.entity.Role;
+import com.back.coffeeprod.domain.member.service.MemberEmail;
+import com.fasterxml.jackson.annotation.JsonSetter;
 import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -17,9 +20,25 @@ public class MemberDto {
     @Getter
     @NoArgsConstructor
     public static class SignupRequest {
+        private static final String TOKEN_FORMAT = "[A-Za-z0-9_-]{43}";
+
+        @NotBlank
+        @Pattern(regexp = TOKEN_FORMAT)
+        private String transactionId;
+
+        @NotBlank
+        @Pattern(regexp = TOKEN_FORMAT)
+        private String grant;
+
+        @JsonSetter
+        public void setEmail(String email) {
+            this.email = MemberEmail.normalize(email);
+        }
+
 
         @NotBlank(message = "이메일은 필수입니다.")
         @Email(message = "이메일 형식이 올바르지 않습니다.")
+        @Size(max = 100)
         private String email;
 
         @NotBlank(message = "비밀번호는 필수입니다.")
@@ -107,14 +126,6 @@ public class MemberDto {
     }
 
     // 이메일 중복 확인 응답 DTO
-    @Getter
-    public static class EmailCheckResponse {
-        private final boolean available;
-
-        public EmailCheckResponse(boolean available) {
-            this.available = available;
-        }
-    }
 
     // 로그인 시 토큰 반환 객체
     @Getter
