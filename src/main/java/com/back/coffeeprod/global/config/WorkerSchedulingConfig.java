@@ -16,6 +16,11 @@ public class WorkerSchedulingConfig {
         return scheduler("sales-statistics-");
     }
 
+    @Bean
+    public ThreadPoolTaskScheduler imageCleanupTaskScheduler() {
+        return scheduler("image-cleanup-");
+    }
+
     private ThreadPoolTaskScheduler scheduler(String threadNamePrefix) {
         var scheduler = new ThreadPoolTaskScheduler();
         scheduler.setPoolSize(1);

@@ -1,4 +1,8 @@
 spring:
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 16MB
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:dev} # 기본 실행 환경
     group:

@@ -112,7 +112,10 @@ public class MemberDto {
         private final int mileageRecoveryDue;
         private final MemberStatus status;
 
+        private final boolean hasProfileImage;
+
         public Response(Member member) {
+            this.hasProfileImage = member.getProfileImageKey() != null;
             this.hasLocalPassword = member.getPassword() != null;
             this.id = member.getId();
             this.email = member.getEmail();

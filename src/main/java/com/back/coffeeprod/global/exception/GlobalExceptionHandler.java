@@ -39,6 +39,19 @@ public class GlobalExceptionHandler {
     }
 
     // 요청 JSON 변환 실패 처리
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<CommonResponse<Void>> handleUploadSize() {
+        var error = ErrorCode.IMAGE_TOO_LARGE;
+        return ResponseEntity.status(error.getStatus()).body(CommonResponse.error(error.getStatus(), error.getMessage()));
+    }
+
+    @ExceptionHandler({org.springframework.web.multipart.support.MissingServletRequestPartException.class,
+            org.springframework.web.multipart.MultipartException.class})
+    public ResponseEntity<CommonResponse<Void>> handleMultipart() {
+        var error = ErrorCode.INVALID_INPUT_VALUE;
+        return ResponseEntity.badRequest().body(CommonResponse.error(error.getStatus(), error.getMessage()));
+    }
+
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<CommonResponse<Void>> handleHttpMessageNotReadableException(
             HttpMessageNotReadableException e) {

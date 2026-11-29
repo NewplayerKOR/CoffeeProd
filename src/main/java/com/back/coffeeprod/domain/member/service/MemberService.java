@@ -24,6 +24,7 @@ public class MemberService {
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
     private final RefreshTokenService refreshTokenService;
+    private final ProfileImages profileImages;
 
     // 회원가입
     @Transactional
@@ -169,7 +170,7 @@ public class MemberService {
     // 회원 탈퇴 Soft Delete
     @Transactional
     public void withdraw(Long memberId, String currentPassword) {
-        Member member = memberRepository.findLockedById(memberId).orElseThrow(() -> new CustomException(ErrorCode.MEMBER_NOT_FOUND));
+        Member member = profileImages.lockActive(memberId);
 
         // 탈퇴 전 현재 비밀번호로 본인 확인
         if (member.getPassword() == null || !passwordEncoder.matches(currentPassword, member.getPassword())) {
@@ -178,6 +179,7 @@ public class MemberService {
 
         // 탈퇴 시 Redis의 RefreshToken도 삭제
         refreshTokenService.delete(memberId);
+        profileImages.removeForWithdrawal(member);
         member.withdraw();
     }
 

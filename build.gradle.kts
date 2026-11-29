@@ -37,7 +37,10 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-oauth2-client")
     implementation("io.jsonwebtoken:jjwt-api:0.13.0") // JWT 라이브러리
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.0") // Swagger
-    implementation("org.springframework.boot:spring-boot-starter-data-redis")    // Redis
+    implementation("org.springframework.boot:spring-boot-starter-data-redis")
+    implementation(platform("software.amazon.awssdk:bom:2.40.0"))
+    implementation("software.amazon.awssdk:s3")
+    implementation("software.amazon.awssdk:url-connection-client")    // Redis
     compileOnly("org.projectlombok:lombok")
     developmentOnly("org.springframework.boot:spring-boot-devtools")
     runtimeOnly("com.h2database:h2")
