@@ -52,7 +52,7 @@ public class PasswordResetService {
         try {
             var tx = transaction(id, email);
             if (!"OPEN".equals(tx.get("status"))) return;
-            var member = members.findByEmail(email).filter(this::eligible);
+            var member = members.findByNormalizedEmail(email).filter(this::eligible);
             // 재발송은 최초 회원·인증 버전을 유지한다. 복구 후 남은 모든 거래는 무효다.
             if (!tx.containsKey("member")) {
                 store.put(id, "member", member.map(m -> m.getId().toString()).orElse(""));

@@ -10,6 +10,9 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.time.OffsetDateTime;
+import java.util.List;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 
 public class ReviewDto {
 
@@ -25,6 +28,16 @@ public class ReviewDto {
         private String content;
     }
 
+    public record ImageUpdateRequest(@Min(1) @Max(5) int rating, @NotBlank @Size(max = 1000) String content,
+                                     @Size(max = 3) List<@NotNull @Positive Long> removedImageIds) {
+        public ImageUpdateRequest {
+            removedImageIds = removedImageIds == null ? List.of() : removedImageIds;
+        }
+    }
+
+    public record ImageResponse(long id, String url) {
+    }
+
     @Getter
     public static class Response {
         private final Long id;
@@ -33,7 +46,10 @@ public class ReviewDto {
         private final String content;
         private final OffsetDateTime createdAt;
 
-        public Response(Review review) {
+        private final List<ImageResponse> images;
+
+        public Response(Review review, List<ImageResponse> images) {
+            this.images = List.copyOf(images);
             this.id = review.getId();
             this.nickname = review.getMember().getNickname();
             this.rating = review.getRating();

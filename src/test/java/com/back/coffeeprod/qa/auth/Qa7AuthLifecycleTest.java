@@ -9,13 +9,31 @@ import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+@org.springframework.test.context.TestPropertySource(properties = "AUTH_VERIFICATION_SECRET=qa7-test-verification-secret-at-least-32")
 class Qa7AuthLifecycleTest extends Qa7HttpSupport {
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.back.coffeeprod.domain.oauth.AuthStore signupStore;
+    @org.springframework.beans.factory.annotation.Autowired
+    com.back.coffeeprod.domain.oauth.EmailVerificationService emailVerification;
+
+    private Map<String, Object> signupBody(String email, String nickname) {
+        String transaction = com.back.coffeeprod.domain.oauth.AuthStore.random();
+        String grant = com.back.coffeeprod.domain.oauth.AuthStore.random();
+        var owner = emailVerification.ownerBinding(
+                com.back.coffeeprod.domain.oauth.EmailVerificationService.Purpose.LOCAL_SIGNUP_EMAIL, email);
+        org.mockito.Mockito.when(signupStore.getValue("signup-email:transaction:" + transaction)).thenReturn(owner);
+        org.mockito.Mockito.when(signupStore.eval(org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.eq(List.of("auth:signup-email:grant:" + grant)),
+                org.mockito.ArgumentMatchers.anyString())).thenReturn("OK");
+        return new HashMap<>(Map.of("email", email, "password", PASSWORD, "name", "합성 회원",
+                "nickname", nickname, "transactionId", transaction, "grant", grant));
+    }
+
     @Test @DisplayName("가입은 비밀번호를 암호화하고 일반회원과 공개 응답을 저장한다")
     void signupPersistsEncodedPassword() throws Exception {
         String id = unique(); String email = id + "@test.invalid";
         long before = members.count();
-        var result = data(request("POST", "/api/v1/auth/signup", Map.of("email", email, "password", PASSWORD,
-                "name", "합성 회원", "nickname", id), null), 200);
+        var result = data(request("POST", "/api/v1/auth/signup", signupBody(email, id), null), 200);
         var stored = members.findById(result.path("id").asLong()).orElseThrow();
         assertEquals(before + 1, members.count()); assertEquals(Role.USER, stored.getRole());
         assertTrue(passwords.matches(PASSWORD, stored.getPassword())); assertFalse(PASSWORD.equals(stored.getPassword()));
@@ -27,9 +45,8 @@ class Qa7AuthLifecycleTest extends Qa7HttpSupport {
     @DisplayName("가입의 이메일과 닉네임 중복은 409이며 회원 수가 유지된다")
     void signupDuplicates(String field) throws Exception {
         var member = member(Role.USER); long before = members.count();
-        var body = new HashMap<String, Object>(Map.of("email", unique() + "@test.invalid", "nickname", unique(),
-                "password", PASSWORD, "name", "합성 회원"));
-        body.put(field, field.equals("email") ? member.getEmail() : member.getNickname());
+        var body = signupBody(field.equals("email") ? member.getEmail() : unique() + "@test.invalid",
+                field.equals("nickname") ? member.getNickname() : unique());
         error(request("POST", "/api/v1/auth/signup", body, null), 409,
                 field.equals("email") ? "이미 사용 중인 이메일입니다." : "이미 사용 중인 닉네임입니다.");
         assertEquals(before, members.count());

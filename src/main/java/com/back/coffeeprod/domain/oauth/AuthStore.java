@@ -48,6 +48,7 @@ public class AuthStore {
         return Long.valueOf(1).equals(redis.execute(new DefaultRedisScript<>("if redis.call('HGET',KEYS[1],'status')~=ARGV[1] then return 0 end; redis.call('HSET',KEYS[1],'status',ARGV[2]); return 1",Long.class),List.of("oauth:tx:"+id),expected,next));
     }
     public void value(String key, String value, int seconds) { redis.opsForValue().set("auth:"+key,value,seconds,TimeUnit.SECONDS); }
+    public String getValue(String key) { return redis.opsForValue().get("auth:"+key); }
     public String consume(String key) { return redis.opsForValue().getAndDelete("auth:"+key); }
     public String eval(String script, List<String> keys, String... args) {
         return redis.execute(new DefaultRedisScript<>(script,String.class),keys,(Object[])args);

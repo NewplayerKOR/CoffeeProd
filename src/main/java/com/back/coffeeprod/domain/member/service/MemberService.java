@@ -24,17 +24,19 @@ public class MemberService {
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
     private final RefreshTokenService refreshTokenService;
+    private final ProfileImages profileImages;
+    private final com.back.coffeeprod.domain.review.service.ReviewImages reviewImages;
 
     // 회원가입
     @Transactional
     public MemberDto.Response join(MemberDto.SignupRequest request) {
         // 이메일 중복 검증
-        if (memberRepository.existsByEmailAndStatus(request.getEmail(), MemberStatus.ACTIVE)) {
+        if (memberRepository.existsByNormalizedEmail(request.getEmail())) {
             throw new CustomException(ErrorCode.DUPLICATE_EMAIL);
         }
 
         // 닉네임 중복 검증
-        if (memberRepository.existsByNicknameAndStatus(request.getNickname(), MemberStatus.ACTIVE)) {
+        if (memberRepository.existsByNickname(request.getNickname())) {
             throw new CustomException(ErrorCode.DUPLICATE_NICKNAME);
         }
 
@@ -48,13 +50,13 @@ public class MemberService {
                 .role(Role.USER) // 기본 역할은 USER
                 .build();
 
-        return new MemberDto.Response(memberRepository.save(member));
+        return new MemberDto.Response(MemberRegistration.save(memberRepository, member));
     }
 
     // 로그인
     public MemberDto.TokenResponse login(MemberDto.LoginRequest request) {
         // 이메일로 회원 조회 (실패 시 통합 에러)
-        Member member = memberRepository.findByEmail(request.getEmail())
+        Member member = memberRepository.findByNormalizedEmail(MemberEmail.normalize(request.getEmail()))
                 .orElseThrow(() -> new CustomException(ErrorCode.INVALID_CREDENTIALS));
 
         // 비밀번호 검증 (실패 시 통합 에러)
@@ -131,13 +133,6 @@ public class MemberService {
         refreshTokenService.delete(memberId);
     }
 
-    // 이메일 중복 확인
-    public boolean checkEmail(String email) {
-        // ACTIVE 회원 중 동일 이메일 존재 여부 반환
-        // true -> 사용가능 (중복 없음)
-        // false -> 사용불가 (중복 있음)
-        return !memberRepository.existsByEmailAndStatus(email, MemberStatus.ACTIVE);
-    }
 
     // 내 정보 조회
     public MemberDto.Response getMyInfo(Long memberId) {
@@ -176,7 +171,7 @@ public class MemberService {
     // 회원 탈퇴 Soft Delete
     @Transactional
     public void withdraw(Long memberId, String currentPassword) {
-        Member member = memberRepository.findLockedById(memberId).orElseThrow(() -> new CustomException(ErrorCode.MEMBER_NOT_FOUND));
+        Member member = profileImages.lockActive(memberId);
 
         // 탈퇴 전 현재 비밀번호로 본인 확인
         if (member.getPassword() == null || !passwordEncoder.matches(currentPassword, member.getPassword())) {
@@ -185,7 +180,14 @@ public class MemberService {
 
         // 탈퇴 시 Redis의 RefreshToken도 삭제
         refreshTokenService.delete(memberId);
+        profileImages.removeForWithdrawal(member);
+        reviewImages.removeForMember(memberId);
         member.withdraw();
+    }
+
+    // 호출 트랜잭션에서 사진 변경과 탈퇴가 같은 회원 행을 잠근다.
+    public Member lockActiveForMedia(long memberId) {
+        return profileImages.lockActive(memberId);
     }
 
     // [내부 공용] ID로 회원 조회

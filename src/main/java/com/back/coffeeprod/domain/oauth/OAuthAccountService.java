@@ -3,6 +3,8 @@ package com.back.coffeeprod.domain.oauth;
 import com.back.coffeeprod.domain.member.entity.*;
 import com.back.coffeeprod.domain.member.dto.MemberDto;
 import com.back.coffeeprod.domain.member.repository.MemberRepository;
+import com.back.coffeeprod.domain.member.service.MemberEmail;
+import com.back.coffeeprod.domain.member.service.MemberRegistration;
 import com.back.coffeeprod.global.exception.*;
 import com.back.coffeeprod.global.security.jwt.JwtUtil;
 import com.back.coffeeprod.global.security.service.RefreshTokenService;
@@ -17,8 +19,10 @@ public class OAuthAccountService {
     private final MemberRepository members;private final SocialAccountRepository accounts;
     private final PasswordEncoder passwords;private final JwtUtil jwt;private final RefreshTokenService refresh;
     private final AuthStore store;private final EmailVerificationService emailVerification;
-    public OAuthAccountService(MemberRepository members,SocialAccountRepository accounts,PasswordEncoder passwords,JwtUtil jwt,RefreshTokenService refresh,AuthStore store,EmailVerificationService emailVerification) {
-        this.members=members;this.accounts=accounts;this.passwords=passwords;this.jwt=jwt;this.refresh=refresh;this.store=store;this.emailVerification=emailVerification;
+    private final com.back.coffeeprod.domain.member.service.ProfileImages profileImages;
+    private final com.back.coffeeprod.domain.review.service.ReviewImages reviewImages;
+    public OAuthAccountService(MemberRepository members,SocialAccountRepository accounts,PasswordEncoder passwords,JwtUtil jwt,RefreshTokenService refresh,AuthStore store,EmailVerificationService emailVerification, com.back.coffeeprod.domain.member.service.ProfileImages profileImages, com.back.coffeeprod.domain.review.service.ReviewImages reviewImages) {
+        this.members=members;this.accounts=accounts;this.passwords=passwords;this.jwt=jwt;this.refresh=refresh;this.store=store;this.emailVerification=emailVerification;this.profileImages=profileImages;this.reviewImages=reviewImages;
     }
     public Member active(Long id) {
         if(id==null)throw new CustomException(ErrorCode.AUTHENTICATION_REQUIRED);
@@ -62,12 +66,13 @@ public class OAuthAccountService {
     public MemberDto.TokenResponse signup(String id,Map<String,String> tx,String email,String name,String nickname,String grant) {
         if(!"LOGIN".equals(tx.get("purpose")))throw new CustomException(ErrorCode.OAUTH_TRANSACTION_INVALID);
         if(account(tx).isPresent())throw new CustomException(ErrorCode.OAUTH_CONFLICT);
-        if(members.existsByEmail(email))throw new CustomException(ErrorCode.DUPLICATE_EMAIL);
+        email = MemberEmail.normalize(email);
+        if(members.existsByNormalizedEmail(email))throw new CustomException(ErrorCode.DUPLICATE_EMAIL);
         if(members.existsByNickname(nickname))throw new CustomException(ErrorCode.DUPLICATE_NICKNAME);
-        if(!Boolean.parseBoolean(tx.get("verified")) || !email.equals(tx.get("email")))
+        if(!Boolean.parseBoolean(tx.get("verified")) || !email.equals(MemberEmail.normalize(tx.get("email"))))
             emailVerification.consume(EmailVerificationService.Purpose.OAUTH_SIGNUP_EMAIL,email,id,grant);
         claim(id);
-        Member m=members.saveAndFlush(Member.builder().email(email).name(name).nickname(nickname).password(null).role(Role.USER).build());
+        Member m=MemberRegistration.save(members, Member.builder().email(email).name(name).nickname(nickname).password(null).role(Role.USER).build());
         accounts.saveAndFlush(new SocialAccount(m,tx.get("provider"),tx.get("subjectHash")));
         return tokens(m);
     }
@@ -89,6 +94,6 @@ public class OAuthAccountService {
     public void withdraw(String id,Map<String,String> tx,Long memberId) {
         checkTarget(tx,memberId);
         if(!"WITHDRAW".equals(tx.get("purpose")))throw new CustomException(ErrorCode.OAUTH_TRANSACTION_INVALID);
-        requireOwned(tx,memberId);claim(id);Member m=active(memberId);refresh.delete(memberId);m.withdraw();
+        requireOwned(tx,memberId);claim(id);Member m=profileImages.lockActive(memberId);refresh.delete(memberId);profileImages.removeForWithdrawal(m);reviewImages.removeForMember(memberId);m.withdraw();
     }
 }

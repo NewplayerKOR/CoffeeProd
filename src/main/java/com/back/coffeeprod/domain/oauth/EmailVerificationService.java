@@ -11,7 +11,7 @@ import java.util.*;
 
 @Service
 public class EmailVerificationService {
-    public enum Purpose { PASSWORD_RESET, OAUTH_SIGNUP_EMAIL }
+    public enum Purpose { PASSWORD_RESET, OAUTH_SIGNUP_EMAIL, LOCAL_SIGNUP_EMAIL }
     private final AuthStore store; private final MailSender sender; private final OAuthSettings settings;
     private static final SecureRandom RANDOM=new SecureRandom();
     public EmailVerificationService(AuthStore store,MailSender sender,OAuthSettings settings) {this.store=store;this.sender=sender;this.settings=settings;}
@@ -19,6 +19,9 @@ public class EmailVerificationService {
         if(settings.getVerificationSecret().length()<32) throw new CustomException(ErrorCode.AUTH_PROVIDER_UNAVAILABLE);
         try {var mac=Mac.getInstance("HmacSHA256");mac.init(new SecretKeySpec(settings.getVerificationSecret().getBytes(StandardCharsets.UTF_8),"HmacSHA256"));return HexFormat.of().formatHex(mac.doFinal(text.getBytes(StandardCharsets.UTF_8)));}
         catch(java.security.GeneralSecurityException e){throw new IllegalStateException(e);}
+    }
+    public String ownerBinding(Purpose purpose, String email) {
+        return digest(purpose + ":" + email);
     }
     private String binding(Purpose purpose,String email,String transaction) {return digest(purpose+":"+email.trim().toLowerCase(Locale.ROOT)+":"+transaction);}
     public void send(Purpose purpose,String email,String transaction,String ip) {
@@ -72,14 +75,33 @@ public class EmailVerificationService {
               redis.call('HINCRBY',KEYS[1],'attempts',1); redis.call('ZADD',KEYS[2],now,ARGV[3]); redis.call('EXPIRE',KEYS[2],900); return 'INVALID'
             end
             redis.call('DEL',KEYS[1]); redis.call('SET',KEYS[3],ARGV[4],'EX',300); return 'OK'
-            """,List.of("auth:mail:code:"+bind,"auth:mail:fail:"+who,"auth:emailgrant:"+grant),""+System.currentTimeMillis(),digest(bind+":"+code),AuthStore.random(),bind);
+            """,List.of("auth:mail:code:"+bind,"auth:mail:fail:"+who,grantKey(purpose, grant)),""+System.currentTimeMillis(),digest(bind+":"+code),AuthStore.random(),bind);
         if("LIMIT".equals(result))throw new CustomException(ErrorCode.AUTH_RATE_LIMIT);
         if(!"OK".equals(result))throw new CustomException(ErrorCode.OAUTH_TRANSACTION_INVALID);
         return grant;
     }
-    public void consume(Purpose purpose,String email,String transaction,String grant) {
-        String expected=binding(purpose,email,transaction);
-        String actual=grant==null?null:store.consume("emailgrant:"+grant);
-        if(!expected.equals(actual))throw new CustomException(ErrorCode.OAUTH_CONFIRMATION_REQUIRED);
+    private String grantKey(Purpose purpose, String grant) {
+        return purpose == Purpose.LOCAL_SIGNUP_EMAIL
+                ? "auth:signup-email:grant:" + grant
+                : "auth:emailgrant:" + grant;
+    }
+
+    public void consume(Purpose purpose, String email, String transaction, String grant) {
+        String expected = binding(purpose, email, transaction);
+        if (purpose != Purpose.LOCAL_SIGNUP_EMAIL) {
+            String actual = grant == null ? null : store.consume("emailgrant:" + grant);
+            if (!expected.equals(actual)) {
+                throw new CustomException(ErrorCode.OAUTH_CONFIRMATION_REQUIRED);
+            }
+            return;
+        }
+        String actual = grant == null ? null : store.eval("""
+                if redis.call('GET',KEYS[1]) ~= ARGV[1] then return 'INVALID' end
+                redis.call('DEL',KEYS[1])
+                return 'OK'
+                """, List.of(grantKey(purpose, grant)), expected);
+        if (!"OK".equals(actual)) {
+            throw new CustomException(ErrorCode.OAUTH_CONFIRMATION_REQUIRED);
+        }
     }
 }

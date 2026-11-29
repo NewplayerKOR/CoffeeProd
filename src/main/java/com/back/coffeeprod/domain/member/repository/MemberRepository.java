@@ -18,7 +18,16 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
     Optional<Member> findLockedById(@org.springframework.data.repository.query.Param("id") Long id);
 
 
+    @Query("select m.profileImageKey from Member m where m.id = :id and m.status = 'ACTIVE' and m.profileImageKey is not null")
+    Optional<String> findActiveProfileImageKey(@org.springframework.data.repository.query.Param("id") long id);
+
     Optional<Member> findByEmail(String email);
+
+    @Query("select m from Member m where lower(trim(m.email)) = :email")
+    Optional<Member> findByNormalizedEmail(@org.springframework.data.repository.query.Param("email") String email);
+
+    @Query("select (count(m) > 0) from Member m where lower(trim(m.email)) = :email")
+    boolean existsByNormalizedEmail(@org.springframework.data.repository.query.Param("email") String email);
 
     // 전체 회원 대상
     boolean existsByEmail(String email);

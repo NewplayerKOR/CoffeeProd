@@ -17,6 +17,7 @@ import java.util.List;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Table(name = "member")
+@org.hibernate.annotations.DynamicUpdate
 public class Member extends BaseTimeEntity {
 
     @Id
@@ -36,6 +37,13 @@ public class Member extends BaseTimeEntity {
     public void resetPassword(String encodedPassword) {
         this.password = encodedPassword;
         this.tokenVersion++;
+    }
+
+    @Column(length = 120)
+    private String profileImageKey;
+
+    public void setProfileImageKey(String key) {
+        this.profileImageKey = key;
     }
 
     @Column(nullable = false, length = 50)
