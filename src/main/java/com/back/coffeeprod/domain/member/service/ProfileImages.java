@@ -59,12 +59,11 @@ public class ProfileImages {
     }
 
     public void delete(long memberId) {
-        transactions.executeWithoutResult(status -> removeForWithdrawal(lockActive(memberId)));
-    }
-
-    public void removeForWithdrawal(Member member) {
-        objects.retire(member.getProfileImageKey());
-        member.setProfileImageKey(null);
+        transactions.executeWithoutResult(status -> {
+            Member member = lockActive(memberId);
+            objects.retire(member.getProfileImageKey());
+            member.setProfileImageKey(null);
+        });
     }
 
     private void requireCurrentKey(long memberId, String expected) {

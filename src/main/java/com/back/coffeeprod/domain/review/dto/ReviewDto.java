@@ -47,9 +47,11 @@ public class ReviewDto {
         private final OffsetDateTime createdAt;
 
         private final List<ImageResponse> images;
+        private final String authorAvatarUrl;
 
-        public Response(Review review, List<ImageResponse> images) {
+        public Response(Review review, List<ImageResponse> images, String authorAvatarUrl) {
             this.images = List.copyOf(images);
+            this.authorAvatarUrl = authorAvatarUrl;
             this.id = review.getId();
             this.nickname = review.getMember().getNickname();
             this.rating = review.getRating();

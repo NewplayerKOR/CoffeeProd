@@ -1,5 +1,6 @@
 package com.back.coffeeprod.domain.review.service;
 
+import com.back.coffeeprod.domain.member.entity.MemberStatus;
 import com.back.coffeeprod.domain.review.dto.ReviewDto;
 import com.back.coffeeprod.domain.review.entity.Review;
 import com.back.coffeeprod.domain.review.entity.ReviewImage;
@@ -88,8 +89,11 @@ public class ReviewImages {
         repository.findByReviewIdOrderById(reviewId).forEach(this::remove);
     }
 
-    public void removeForMember(long memberId) {
-        repository.findByReviewMemberIdOrderById(memberId).forEach(this::remove);
+    ReviewDto.Response response(Review review, List<ReviewDto.ImageResponse> attachments) {
+        var author = review.getMember();
+        String avatar = author.getStatus() == MemberStatus.WITHDRAWN
+                ? null : objects.publicUrl(ImageKind.PROFILE, author.getProfileImageKey());
+        return new ReviewDto.Response(review, attachments, avatar);
     }
 
     private HashSet<Long> validateChange(List<ReviewImage> current, List<Long> removedIds, int newCount) {
@@ -120,6 +124,10 @@ public class ReviewImages {
 
     private ReviewDto.ImageResponse dto(ReviewImage image) {
         long id = image.getId();
-        return new ReviewDto.ImageResponse(id, "/api/v1/reviews/" + image.getReview().getId() + "/images/" + id);
+        String url = objects.publicUrl(ImageKind.REVIEW, image.getObjectKey());
+        if (url == null) {
+            url = "/api/v1/reviews/" + image.getReview().getId() + "/images/" + id;
+        }
+        return new ReviewDto.ImageResponse(id, url);
     }
 }

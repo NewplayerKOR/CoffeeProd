@@ -14,14 +14,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 @Service
 public class ImageObjects {
     private static final Duration PREPARE_TTL = Duration.ofMinutes(30);
     private static final Duration CLEANUP_RETRY = Duration.ofMinutes(5);
     private static final Duration RECONCILE_GRACE = Duration.ofHours(24);
-    private static final Pattern GENERATED_FILENAME = Pattern.compile("[0-9a-f-]{36}\\.jpg");
 
     private final ImageStorage storage;
     private final ImageObjectRepository objects;
@@ -72,6 +70,10 @@ public class ImageObjects {
         return storage.read(kind, key);
     }
 
+    public String publicUrl(ImageKind kind, String key) {
+        return storage.publicUrl(kind, key);
+    }
+
     void cleanup(ImageKind kind) {
         for (String key : objects.due(kind, Instant.now(), PageRequest.of(0, 20))) {
             Boolean claimed = transactions.execute(status -> {
@@ -100,9 +102,7 @@ public class ImageObjects {
         var cutoff = Instant.now().minus(RECONCILE_GRACE);
         for (var object : page.objects()) {
             String key = object.key();
-            if (object.lastModified().isBefore(cutoff) && key.startsWith(kind.prefix())
-                    && GENERATED_FILENAME.matcher(key.substring(kind.prefix().length())).matches()
-                    && !objects.existsById(key)) {
+            if (object.lastModified().isBefore(cutoff) && kind.ownsKey(key) && !objects.existsById(key)) {
                 try {
                     objects.saveAndFlush(new ImageObject(key, kind, ImageObject.State.RETIRED, Instant.now()));
                 } catch (DataIntegrityViolationException concurrentInsert) {
