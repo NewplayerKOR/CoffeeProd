@@ -17,7 +17,8 @@ public class AiRecommendationService {
     private final JsonMapper json=JsonMapper.builder().build();
     public List<AiCatalog.Recommendation> recommend(long memberId,String preference) {
         if(preference==null || preference.isBlank() || preference.length()>1000)throw new CustomException(ErrorCode.AI_INPUT_TOO_LARGE);
-        var candidates=catalog.candidates(memberId);
+        boolean decafRequired = AiDecafRequirement.matches(preference);
+        var candidates = catalog.candidates(memberId, decafRequired);
         if(candidates.isEmpty())throw new CustomException(ErrorCode.AI_NO_CANDIDATES);
         if(!model.available())throw new CustomException(ErrorCode.AI_UNAVAILABLE);
         // 원문 입력·회원 식별자·주문 정보를 외부 로그나 결과에 남기지 않는다.
@@ -29,7 +30,7 @@ public class AiRecommendationService {
         if(!result.complete() || result.text()==null || result.text().length()>32768)throw new CustomException(ErrorCode.AI_INVALID_RESPONSE);
         var allowed=candidates.stream().map(AiCatalog.Candidate::productId).collect(Collectors.toSet());
         var selections=parse(result.text(),allowed);
-        var response=catalog.resolve(memberId,selections,allowed);
+        var response = catalog.resolve(memberId, selections, allowed, decafRequired);
         if(response.isEmpty())throw new CustomException(ErrorCode.AI_INVALID_RESPONSE);
         return response;
     }
