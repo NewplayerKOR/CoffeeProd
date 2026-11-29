@@ -96,8 +96,9 @@ class DevTask9StatisticsRangeIntegrationTest {
                     || System.getenv("DEV_TASK9_3_PG_PASSWORD") == null) throw new IllegalArgumentException("Dedicated DEV9-3 PostgreSQL required");
             UUID.fromString(System.getenv("DEV_TASK9_3_OWNER"));
         }
+        // H2는 AT TIME ZONE 결과를 DATE로 변환할 때 세션 시간대를 사용한다.
         registry.add("spring.datasource.url", () -> postgres() ? url
-                : "jdbc:h2:mem:devtask9_3;MODE=PostgreSQL;INIT=CREATE DOMAIN IF NOT EXISTS TIMESTAMPTZ AS TIMESTAMP WITH TIME ZONE");
+                : "jdbc:h2:mem:devtask9_3;MODE=PostgreSQL;TIME ZONE=Asia/Seoul;INIT=CREATE DOMAIN IF NOT EXISTS TIMESTAMPTZ AS TIMESTAMP WITH TIME ZONE");
         registry.add("spring.datasource.driver-class-name", () -> postgres() ? "org.postgresql.Driver" : "org.h2.Driver");
         registry.add("spring.datasource.username", () -> postgres() ? "devtask9" : "sa");
         registry.add("spring.datasource.password", () -> postgres() ? System.getenv("DEV_TASK9_3_PG_PASSWORD") : "");
