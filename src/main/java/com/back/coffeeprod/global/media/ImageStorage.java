@@ -11,6 +11,7 @@ public interface ImageStorage {
     }
 
     boolean enabled(ImageKind kind);
+    String publicUrl(ImageKind kind, String key);
     void put(ImageKind kind, String key, byte[] jpeg);
     byte[] read(ImageKind kind, String key);
     void delete(ImageKind kind, String key);

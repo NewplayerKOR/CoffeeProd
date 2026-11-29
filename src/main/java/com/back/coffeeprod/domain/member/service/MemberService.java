@@ -25,7 +25,6 @@ public class MemberService {
     private final JwtUtil jwtUtil;
     private final RefreshTokenService refreshTokenService;
     private final ProfileImages profileImages;
-    private final com.back.coffeeprod.domain.review.service.ReviewImages reviewImages;
 
     // 회원가입
     @Transactional
@@ -180,8 +179,6 @@ public class MemberService {
 
         // 탈퇴 시 Redis의 RefreshToken도 삭제
         refreshTokenService.delete(memberId);
-        profileImages.removeForWithdrawal(member);
-        reviewImages.removeForMember(memberId);
         member.withdraw();
     }
 

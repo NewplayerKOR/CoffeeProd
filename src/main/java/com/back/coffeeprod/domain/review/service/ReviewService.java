@@ -45,7 +45,7 @@ public class ReviewService {
         findVisibleProduct(productId);
         var page = reviewRepository.findByProductId(productId, pageable);
         var attachments = images.byReviewIds(page.stream().map(Review::getId).toList());
-        return page.map(review -> new ReviewDto.Response(review, attachments.getOrDefault(review.getId(), List.of())));
+        return page.map(review -> images.response(review, attachments.getOrDefault(review.getId(), List.of())));
     }
 
     public ReviewDto.Response create(Long memberId, Long productId, ReviewDto.Request request) {
@@ -62,7 +62,7 @@ public class ReviewService {
             Product product = findVisibleProduct(productId);
             requirePurchase(memberId, productId);
             Review review = reviewRepository.save(new Review(member, product, request.getRating(), request.getContent()));
-            return new ReviewDto.Response(review, images.apply(review, List.of(), keys));
+            return images.response(review, images.apply(review, List.of(), keys));
         });
     }
 
@@ -85,7 +85,7 @@ public class ReviewService {
             var review = lockedReview(reviewId, memberId);
             var attachments = images.apply(review, removedImageIds, keys);
             review.update(rating, content);
-            return new ReviewDto.Response(review, attachments);
+            return images.response(review, attachments);
         });
     }
 

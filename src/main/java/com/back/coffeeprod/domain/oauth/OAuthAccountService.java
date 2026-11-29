@@ -20,9 +20,8 @@ public class OAuthAccountService {
     private final PasswordEncoder passwords;private final JwtUtil jwt;private final RefreshTokenService refresh;
     private final AuthStore store;private final EmailVerificationService emailVerification;
     private final com.back.coffeeprod.domain.member.service.ProfileImages profileImages;
-    private final com.back.coffeeprod.domain.review.service.ReviewImages reviewImages;
-    public OAuthAccountService(MemberRepository members,SocialAccountRepository accounts,PasswordEncoder passwords,JwtUtil jwt,RefreshTokenService refresh,AuthStore store,EmailVerificationService emailVerification, com.back.coffeeprod.domain.member.service.ProfileImages profileImages, com.back.coffeeprod.domain.review.service.ReviewImages reviewImages) {
-        this.members=members;this.accounts=accounts;this.passwords=passwords;this.jwt=jwt;this.refresh=refresh;this.store=store;this.emailVerification=emailVerification;this.profileImages=profileImages;this.reviewImages=reviewImages;
+    public OAuthAccountService(MemberRepository members,SocialAccountRepository accounts,PasswordEncoder passwords,JwtUtil jwt,RefreshTokenService refresh,AuthStore store,EmailVerificationService emailVerification, com.back.coffeeprod.domain.member.service.ProfileImages profileImages) {
+        this.members=members;this.accounts=accounts;this.passwords=passwords;this.jwt=jwt;this.refresh=refresh;this.store=store;this.emailVerification=emailVerification;this.profileImages=profileImages;
     }
     public Member active(Long id) {
         if(id==null)throw new CustomException(ErrorCode.AUTHENTICATION_REQUIRED);
@@ -94,6 +93,6 @@ public class OAuthAccountService {
     public void withdraw(String id,Map<String,String> tx,Long memberId) {
         checkTarget(tx,memberId);
         if(!"WITHDRAW".equals(tx.get("purpose")))throw new CustomException(ErrorCode.OAUTH_TRANSACTION_INVALID);
-        requireOwned(tx,memberId);claim(id);Member m=profileImages.lockActive(memberId);refresh.delete(memberId);profileImages.removeForWithdrawal(m);reviewImages.removeForMember(memberId);m.withdraw();
+        requireOwned(tx,memberId);claim(id);Member m=profileImages.lockActive(memberId);refresh.delete(memberId);m.withdraw();
     }
 }

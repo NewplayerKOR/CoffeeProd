@@ -12,12 +12,11 @@ import java.util.Optional;
 public interface ReviewImageRepository extends JpaRepository<ReviewImage, Long> {
     List<ReviewImage> findByReviewIdOrderById(long reviewId);
     List<ReviewImage> findByReviewIdInOrderById(Collection<Long> reviewIds);
-    List<ReviewImage> findByReviewMemberIdOrderById(long memberId);
 
     @Query("""
             select i.objectKey from ReviewImage i
             where i.id = :imageId and i.review.id = :reviewId
-              and i.review.product.status <> 'HIDDEN' and i.review.member.status <> 'WITHDRAWN'
+              and i.review.product.status <> 'HIDDEN'
             """)
     Optional<String> findVisibleKey(@Param("reviewId") long reviewId, @Param("imageId") long imageId);
 }

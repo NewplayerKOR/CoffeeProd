@@ -114,6 +114,10 @@ class ImageApiIntegrationTest {
 
         public boolean enabled(ImageKind kind) { return true; }
 
+        public String publicUrl(ImageKind kind, String key) {
+            return kind.ownsKey(key) ? "https://img.example.test/" + key : null;
+        }
+
         public void put(ImageKind kind, String key, byte[] bytes) {
             files.put(key, bytes);
             var barrier = synchronizeReviewPuts;
@@ -235,7 +239,7 @@ class ImageApiIntegrationTest {
         assertTrue(storage.files.containsKey(original));
     }
 
-    @Test void simultaneousReplacementsAndLocalWithdrawalLeaveOnlyCurrentReference() throws Exception {
+    @Test void simultaneousReplacementsRetireOldKeyAndLocalWithdrawalRetainsCurrentPhoto() throws Exception {
         var owner = member(false);
         assertEquals(200, upload(owner, png(40, 40, Color.BLUE)).statusCode());
         String old = profileKey(owner);
@@ -252,8 +256,11 @@ class ImageApiIntegrationTest {
         var response = request("DELETE", "/api/v1/members/me", token(owner), "application/json",
                 JSON.writeValueAsBytes(Map.of("currentPassword", PASSWORD)));
         assertEquals(200, response.statusCode());
-        assertNull(profileKey(owner));
-        assertEquals("RETIRED", state(current));
+        assertEquals(current, profileKey(owner));
+        assertEquals("LIVE", state(current));
+        objects.cleanup(ImageKind.PROFILE);
+        assertTrue(storage.files.containsKey(current));
+        assertFalse(storage.files.containsKey(old));
     }
 
     @Test void oauthWithdrawalAndReconciliationKeepCurrentKeys() throws Exception {
@@ -264,18 +271,23 @@ class ImageApiIntegrationTest {
         String ownerKey = profileKey(owner);
         String liveKey = profileKey(other);
         String unknown = ImageKind.PROFILE.prefix() + UUID.randomUUID() + ".jpg";
+        String productImage = "products/catalog.jpg";
         storage.files.put(unknown, new byte[]{1});
+        storage.files.put(productImage, new byte[]{2});
         objects.reconcile(ImageKind.PROFILE, null);
+        objects.reconcile(ImageKind.REVIEW, null);
         assertEquals("RETIRED", state(unknown));
         assertEquals("LIVE", state(liveKey));
         withdrawOAuth(owner);
-        assertNull(profileKey(owner));
-        assertEquals("RETIRED", state(ownerKey));
+        assertEquals(ownerKey, profileKey(owner));
+        assertEquals("LIVE", state(ownerKey));
         for (int i = 0; i < 2; i++) {
             objects.cleanup(ImageKind.PROFILE);
         }
         assertTrue(storage.files.containsKey(liveKey));
         assertFalse(storage.files.containsKey(unknown));
+        assertTrue(storage.files.containsKey(ownerKey));
+        assertArrayEquals(new byte[]{2}, storage.files.get(productImage));
     }
 
     @Test void reviewMultipartPreservesOrderAndLegacyJsonAndPublicRead() throws Exception {
@@ -291,24 +303,35 @@ class ImageApiIntegrationTest {
         assertEquals(400, multipart("POST", path, token(buyer), reviewPayload(), "images",
                 List.of(small, small, small, small)).statusCode());
 
+        assertEquals(200, upload(buyer, small).statusCode());
+        String avatar = "https://img.example.test/" + profileKey(buyer);
         var created = data(multipart("POST", path, token(buyer), reviewPayload(), "images", List.of(portrait, small)), 201);
         long reviewId = created.path("id").asLong();
         var attachments = created.path("images");
         assertEquals(2, attachments.size());
         String firstUrl = attachments.get(0).path("url").asText();
         String secondUrl = attachments.get(1).path("url").asText();
-        var photo = request("GET", firstUrl, null, null, null);
+        assertEquals(avatar, created.path("authorAvatarUrl").asText());
+        String firstKey = assertPublicPhoto(firstUrl, ImageKind.REVIEW);
+        String secondKey = assertPublicPhoto(secondUrl, ImageKind.REVIEW);
+        assertPublicPhoto(avatar, ImageKind.PROFILE);
+        String firstApi = reviewPhotoPath(created, 0);
+        String secondApi = reviewPhotoPath(created, 1);
+        var photo = request("GET", firstApi, null, null, null);
         assertEquals(200, photo.statusCode());
         assertEquals("image/jpeg", photo.headers().firstValue("Content-Type").orElseThrow());
         assertEquals("no-store", photo.headers().firstValue("Cache-Control").orElseThrow());
         var resized = ImageIO.read(new ByteArrayInputStream(photo.body()));
         assertEquals(640, resized.getWidth());
         assertEquals(1280, resized.getHeight());
-        assertEquals(attachments, data(request("GET", path, null, null, null), 200).path("content").get(0).path("images"));
+        var listed = data(request("GET", path, null, null, null), 200).path("content").get(0);
+        assertEquals(attachments, listed.path("images"));
+        assertEquals(avatar, listed.path("authorAvatarUrl").asText());
 
         String edit = reviewPath(reviewId);
         var legacy = data(json("PUT", edit, buyer, Map.of("rating", 3, "content", "JSON 수정")), 200);
         assertEquals(attachments, legacy.path("images"));
+        assertEquals(avatar, legacy.path("authorAvatarUrl").asText());
         assertEquals("JSON 수정", legacy.path("content").asText());
         assertEquals(403, multipart("PUT", edit, token(other), reviewPayload(), "images", List.of(small)).statusCode());
         assertEquals(400, multipart("PUT", edit, token(buyer),
@@ -318,15 +341,20 @@ class ImageApiIntegrationTest {
                 "images", List.of(small)), 200).path("images");
         assertEquals(2, changed.size());
         assertEquals(secondUrl, changed.get(0).path("url").asText());
-        assertEquals(404, request("GET", firstUrl, null, null, null).statusCode());
+        assertEquals(404, request("GET", firstApi, null, null, null).statusCode());
+        objects.cleanup(ImageKind.REVIEW);
+        assertFalse(storage.files.containsKey(firstKey));
 
         jdbc.update("update product set status = 'HIDDEN' where product_id = ?", product.getId());
-        assertEquals(404, request("GET", secondUrl, null, null, null).statusCode());
+        assertEquals(404, request("GET", secondApi, null, null, null).statusCode());
+        assertEquals(404, request("GET", path, null, null, null).statusCode());
+        assertTrue(storage.files.containsKey(secondKey));
         jdbc.update("update product set status = 'ON_SALE' where product_id = ?", product.getId());
         String key = jdbc.queryForObject("select object_key from review_image where image_id = ?", String.class,
                 changed.get(0).path("id").asLong());
         assertEquals(200, request("DELETE", edit, token(buyer), null, null).statusCode());
-        assertEquals(404, request("GET", secondUrl, null, null, null).statusCode());
+        assertEquals(404, request("GET", secondApi, null, null, null).statusCode());
+        assertEquals(secondKey, key);
         assertEquals("RETIRED", state(key));
         objects.cleanup(ImageKind.REVIEW);
         assertFalse(storage.files.containsKey(key));
@@ -339,6 +367,7 @@ class ImageApiIntegrationTest {
         var original = data(json("POST", productReviews(product), buyer, reviewPayload()), 201);
         assertTrue(original.path("images").isEmpty());
         assertTrue(original.path("images").isArray());
+        assertTrue(original.path("authorAvatarUrl").isNull());
         String edit = reviewPath(original.path("id").asLong());
         byte[] image = png(40, 20, Color.BLUE);
         storage.failOnPut = storage.puts.get() + 2;
@@ -370,26 +399,49 @@ class ImageApiIntegrationTest {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
-    void reviewPhotosDisappearAfterEitherWithdrawalWhileReviewRemains(boolean social) throws Exception {
+    void reviewPhotosRemainAndReviewUsesDefaultAvatarAfterEitherWithdrawal(boolean social) throws Exception {
         var buyer = member(social);
         var product = product();
         purchase(buyer, product);
+        assertEquals(200, upload(buyer, png(20, 20, Color.BLUE)).statusCode());
+        String profileKey = profileKey(buyer);
         var before = data(multipart("POST", productReviews(product), token(buyer), reviewPayload(),
                 "images", List.of(png(20, 20, Color.RED))), 201);
         String url = before.path("images").get(0).path("url").asText();
-        long imageId = before.path("images").get(0).path("id").asLong();
-        String key = jdbc.queryForObject("select object_key from review_image where image_id = ?", String.class, imageId);
+        String key = assertPublicPhoto(url, ImageKind.REVIEW);
+        assertPublicPhoto(before.path("authorAvatarUrl").asText(), ImageKind.PROFILE);
         if (social) {
             withdrawOAuth(buyer);
         } else {
             assertEquals(200, json("DELETE", "/api/v1/members/me", buyer, Map.of("currentPassword", PASSWORD)).statusCode());
         }
-        assertEquals(404, request("GET", url, null, null, null).statusCode());
+        assertEquals(200, request("GET", reviewPhotoPath(before, 0), null, null, null).statusCode());
         var after = data(request("GET", productReviews(product), null, null, null), 200).path("content").get(0);
         assertEquals(before.path("content"), after.path("content"));
         assertEquals(before.path("rating"), after.path("rating"));
-        assertEquals(0, after.path("images").size());
-        assertEquals("RETIRED", state(key));
+        assertEquals(before.path("images"), after.path("images"));
+        assertTrue(after.path("authorAvatarUrl").isNull());
+        assertTrue(after.path("nickname").asText().startsWith("탈퇴한 회원"));
+        objects.cleanup(ImageKind.REVIEW);
+        objects.cleanup(ImageKind.PROFILE);
+        assertEquals("LIVE", state(key));
+        assertEquals("LIVE", state(profileKey));
+        assertTrue(storage.files.containsKey(key));
+        assertTrue(storage.files.containsKey(profileKey));
+    }
+
+    private String assertPublicPhoto(String url, ImageKind kind) {
+        var uri = URI.create(url);
+        assertEquals("https", uri.getScheme());
+        assertEquals("img.example.test", uri.getHost());
+        String key = uri.getPath().substring(1);
+        assertTrue(kind.ownsKey(key));
+        assertTrue(storage.files.containsKey(key));
+        return key;
+    }
+
+    private String reviewPhotoPath(JsonNode review, int index) {
+        return reviewPath(review.path("id").asLong()) + "/images/" + review.path("images").get(index).path("id").asLong();
     }
 
     private Product product() {
