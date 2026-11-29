@@ -60,6 +60,8 @@ tasks.withType<Test> {
 // Windows 전용 JVM 회귀와 Linux Docker 통합 검증을 CI의 필수 작업 두 개로 나눈다.
 // 기본 test는 Docker 통합 검증도 포함한다.
 tasks.named<Test>("test") {
+    // H2의 날짜 변환과 JDBC의 날짜 매핑을 영업일 시간대에 맞춘다.
+    systemProperty("user.timezone", "Asia/Seoul")
     if (providers.gradleProperty("windowsJvmTests").isPresent) {
         useJUnitPlatform { excludeTags("oauth-infra") }
     }
