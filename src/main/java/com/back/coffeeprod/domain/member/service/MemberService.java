@@ -25,6 +25,7 @@ public class MemberService {
     private final JwtUtil jwtUtil;
     private final RefreshTokenService refreshTokenService;
     private final ProfileImages profileImages;
+    private final com.back.coffeeprod.domain.review.service.ReviewImages reviewImages;
 
     // 회원가입
     @Transactional
@@ -180,7 +181,13 @@ public class MemberService {
         // 탈퇴 시 Redis의 RefreshToken도 삭제
         refreshTokenService.delete(memberId);
         profileImages.removeForWithdrawal(member);
+        reviewImages.removeForMember(memberId);
         member.withdraw();
+    }
+
+    // 호출 트랜잭션에서 사진 변경과 탈퇴가 같은 회원 행을 잠근다.
+    public Member lockActiveForMedia(long memberId) {
+        return profileImages.lockActive(memberId);
     }
 
     // [내부 공용] ID로 회원 조회

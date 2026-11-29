@@ -83,7 +83,7 @@ class SignupEmailIntegrationTest {
         assertEquals(400, post("signup", signup(existing, newTx, grant)).statusCode());
         assertEquals(fresh, ok(post("signup", signup(" " + fresh.toUpperCase(Locale.ROOT) + " ", newTx, grant))).path("email").asText());
         assertEquals(400, post("signup", signup(fresh, newTx, grant)).statusCode());
-        assertEquals(200, post("login", Map.of("email", fresh.toUpperCase(Locale.ROOT), "password", "ExamplePassword123!")).statusCode());
+        assertEquals(200, post("login", Map.of("email", " " + fresh.toUpperCase(Locale.ROOT) + " ", "password", "ExamplePassword123!")).statusCode());
     }
 
     @Test void successfulResendReplacesCodeAndUnknownPreservesIt() throws Exception {
@@ -125,7 +125,7 @@ class SignupEmailIntegrationTest {
                 () -> verification.consume(EmailVerificationService.Purpose.OAUTH_SIGNUP_EMAIL, email, tx, grant));
         assertEquals(200, post("signup", signup(email, tx, grant)).statusCode());
         var old = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/auth/check-email?email=" + email)).build();
-        assertEquals(401, HttpClient.newHttpClient().send(old, HttpResponse.BodyHandlers.ofString()).statusCode());
+        assertEquals(410, HttpClient.newHttpClient().send(old, HttpResponse.BodyHandlers.ofString()).statusCode());
     }
 
     @Test void expiredCodeAndExpiredGrantAreRejected() throws Exception {
@@ -138,7 +138,7 @@ class SignupEmailIntegrationTest {
         clearCooldown(email);
         send(email, tx);
         String grant = verify(email, tx).path("grant").asText();
-        store.eval("redis.call('DEL',KEYS[1]); return 'OK'", List.of("auth:emailgrant:" + grant));
+        store.eval("redis.call('DEL',KEYS[1]); return 'OK'", List.of("auth:signup-email:grant:" + grant));
         assertEquals(400, post("signup", signup(email, tx, grant)).statusCode());
     }
 

@@ -7,6 +7,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
@@ -32,6 +33,7 @@ public class ImageObjects {
         this.transactions = new TransactionTemplate(manager);
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public List<String> stage(ImageKind kind, List<byte[]> images) {
         if (images.isEmpty()) {
             return List.of();
@@ -50,7 +52,7 @@ public class ImageObjects {
         return keys;
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.MANDATORY)
     public void publish(String key) {
         var object = objects.lock(key).orElseThrow(this::unavailable);
         if (object.getState() != ImageObject.State.PREPARED || !object.getCleanupAt().isAfter(Instant.now())) {
@@ -59,7 +61,7 @@ public class ImageObjects {
         object.publish();
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.MANDATORY)
     public void retire(String key) {
         if (key != null) {
             objects.lock(key).ifPresent(object -> object.retire(Instant.now()));
@@ -75,7 +77,8 @@ public class ImageObjects {
             Boolean claimed = transactions.execute(status -> {
                 var object = objects.lock(key).orElse(null);
                 Instant now = Instant.now();
-                if (object == null || object.getState() == ImageObject.State.LIVE || object.getCleanupAt().isAfter(now)) {
+                if (object == null || object.getState() == ImageObject.State.LIVE || object.getCleanupAt().isAfter(now)
+                        || objects.isReferenced(key)) {
                     return false;
                 }
                 object.retire(now.plus(CLEANUP_RETRY));

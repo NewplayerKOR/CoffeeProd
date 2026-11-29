@@ -25,6 +25,8 @@ public enum ErrorCode {
     INVALID_PASSWORD(401, "비밀번호가 일치하지 않습니다."),
     DUPLICATE_EMAIL(409, "이미 사용 중인 이메일입니다."),
     DUPLICATE_NICKNAME(409, "이미 사용 중인 닉네임입니다."),
+    REVIEW_IMAGE_LIMIT(400, "리뷰 사진은 최대 3장까지 첨부할 수 있습니다."),
+    REVIEW_IMAGE_INVALID_REMOVAL(400, "해당 리뷰에서 제거할 사진을 확인해 주세요."),
     IMAGE_INVALID(400, "JPEG 또는 PNG 이미지와 허용 크기를 확인해 주세요."),
     IMAGE_TOO_LARGE(413, "이미지는 파일당 5 MiB까지 첨부할 수 있습니다."),
     IMAGE_NOT_FOUND(404, "사진을 찾을 수 없습니다."),

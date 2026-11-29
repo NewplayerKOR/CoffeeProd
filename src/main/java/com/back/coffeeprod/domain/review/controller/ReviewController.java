@@ -2,6 +2,14 @@ package com.back.coffeeprod.domain.review.controller;
 
 import com.back.coffeeprod.domain.review.dto.ReviewDto;
 import com.back.coffeeprod.domain.review.service.ReviewService;
+import com.back.coffeeprod.domain.review.service.ReviewImages;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.List;
 import com.back.coffeeprod.global.common.CommonResponse;
 import com.back.coffeeprod.global.security.auth.CustomUserDetails;
 import jakarta.validation.Valid;
@@ -29,6 +37,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ReviewController {
 
     private final ReviewService reviewService;
+    private final ReviewImages reviewImages;
 
     // 상품 리뷰를 공개 조회함
     @GetMapping("/products/{productId}/reviews")
@@ -47,7 +56,7 @@ public class ReviewController {
 
     // 리뷰 작성을 인증 사용자로 제한함
     @PreAuthorize("isAuthenticated()")
-    @PostMapping("/products/{productId}/reviews")
+    @PostMapping(value = "/products/{productId}/reviews", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<CommonResponse<ReviewDto.Response>> createReview(
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PathVariable Long productId,
@@ -65,7 +74,7 @@ public class ReviewController {
 
     // 리뷰 수정을 인증 사용자로 제한함
     @PreAuthorize("isAuthenticated()")
-    @PutMapping("/reviews/{reviewId}")
+    @PutMapping(value = "/reviews/{reviewId}", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<CommonResponse<ReviewDto.Response>> updateReview(
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PathVariable Long reviewId,
@@ -78,6 +87,39 @@ public class ReviewController {
         );
 
         return ResponseEntity.ok(CommonResponse.success(response));
+    }
+
+    @PreAuthorize("isAuthenticated()")
+    @PostMapping(value = "/products/{productId}/reviews", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<CommonResponse<ReviewDto.Response>> createReviewWithImages(
+            @AuthenticationPrincipal CustomUserDetails user,
+            @PathVariable Long productId,
+            @Valid @RequestPart("review") ReviewDto.Request request,
+            @RequestPart(value = "images", required = false) List<MultipartFile> files
+    ) {
+        var result = reviewService.create(user.getMember().getId(), productId, request, files == null ? List.of() : files);
+        return ResponseEntity.status(HttpStatus.CREATED).body(CommonResponse.success(result));
+    }
+
+    @PreAuthorize("isAuthenticated()")
+    @PutMapping(value = "/reviews/{reviewId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public CommonResponse<ReviewDto.Response> updateReviewWithImages(
+            @AuthenticationPrincipal CustomUserDetails user,
+            @PathVariable Long reviewId,
+            @Valid @RequestPart("review") ReviewDto.ImageUpdateRequest request,
+            @RequestPart(value = "images", required = false) List<MultipartFile> files
+    ) {
+        var result = reviewService.update(user.getMember().getId(), reviewId, request.rating(), request.content(),
+                request.removedImageIds(), files == null ? List.of() : files);
+        return CommonResponse.success(result);
+    }
+
+    @GetMapping("/reviews/{reviewId}/images/{imageId}")
+    public ResponseEntity<byte[]> readImage(@PathVariable long reviewId, @PathVariable long imageId,
+                                            HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.IMAGE_JPEG)
+                .body(reviewImages.read(reviewId, imageId));
     }
 
     // 리뷰 삭제를 인증 사용자로 제한함

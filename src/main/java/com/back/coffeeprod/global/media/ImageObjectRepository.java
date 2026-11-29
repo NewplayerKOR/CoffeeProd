@@ -17,6 +17,15 @@ interface ImageObjectRepository extends JpaRepository<ImageObject, String> {
     Optional<ImageObject> lock(@Param("key") String key);
 
     @Query("""
+            select (count(i) > 0) from ImageObject i
+            where i.key = :key and (
+                exists (select 1 from Member m where m.profileImageKey = i.key)
+                or exists (select 1 from ReviewImage r where r.objectKey = i.key)
+            )
+            """)
+    boolean isReferenced(@Param("key") String key);
+
+    @Query("""
             select i.key from ImageObject i
             where i.kind = :kind and i.cleanupAt <= :now
             order by i.cleanupAt, i.key

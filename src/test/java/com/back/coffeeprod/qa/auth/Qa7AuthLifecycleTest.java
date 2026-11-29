@@ -23,7 +23,7 @@ class Qa7AuthLifecycleTest extends Qa7HttpSupport {
                 com.back.coffeeprod.domain.oauth.EmailVerificationService.Purpose.LOCAL_SIGNUP_EMAIL, email);
         org.mockito.Mockito.when(signupStore.getValue("signup-email:transaction:" + transaction)).thenReturn(owner);
         org.mockito.Mockito.when(signupStore.eval(org.mockito.ArgumentMatchers.anyString(),
-                org.mockito.ArgumentMatchers.eq(List.of("auth:emailgrant:" + grant)),
+                org.mockito.ArgumentMatchers.eq(List.of("auth:signup-email:grant:" + grant)),
                 org.mockito.ArgumentMatchers.anyString())).thenReturn("OK");
         return new HashMap<>(Map.of("email", email, "password", PASSWORD, "name", "합성 회원",
                 "nickname", nickname, "transactionId", transaction, "grant", grant));

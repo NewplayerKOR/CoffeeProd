@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
 import java.util.EnumMap;
+import java.util.Set;
 
 @Component
 public class R2ImageStorage implements ImageStorage {
@@ -26,6 +27,7 @@ public class R2ImageStorage implements ImageStorage {
     private record Bucket(String name, S3Client client) {
     }
 
+    private static final Set<String> ALLOWED_SCHEMES = Set.of("http", "https");
     private final EnumMap<ImageKind, Bucket> buckets = new EnumMap<>(ImageKind.class);
 
     public R2ImageStorage(Environment environment) {
@@ -36,7 +38,12 @@ public class R2ImageStorage implements ImageStorage {
             String key = environment.getProperty(prefix + "ACCESS_KEY_ID", "");
             String secret = environment.getProperty(prefix + "SECRET_ACCESS_KEY", "");
             if (!endpoint.isBlank() && !bucket.isBlank() && !key.isBlank() && !secret.isBlank()) {
-                var client = S3Client.builder().endpointOverride(URI.create(endpoint)).region(Region.of("auto"))
+                URI endpointUri = URI.create(endpoint);
+                if (!ALLOWED_SCHEMES.contains(endpointUri.getScheme()) || endpointUri.getHost() == null
+                        || endpointUri.getUserInfo() != null) {
+                    throw new IllegalArgumentException("R2 이미지 저장소 엔드포인트 형식을 확인해 주세요.");
+                }
+                var client = S3Client.builder().endpointOverride(endpointUri).region(Region.of("auto"))
                         .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(true)
                                 .chunkedEncodingEnabled(false).build())
                         .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED)
@@ -77,6 +84,7 @@ public class R2ImageStorage implements ImageStorage {
         try (var response = bucket.client().getObject(request -> request.bucket(bucket.name()).key(key))) {
             byte[] jpeg = response.readNBytes(MAX_JPEG_BYTES + 1);
             if (jpeg.length == 0 || jpeg.length > MAX_JPEG_BYTES) {
+                response.abort();
                 throw unavailable();
             }
             return jpeg;

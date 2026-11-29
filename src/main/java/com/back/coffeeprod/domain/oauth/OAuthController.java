@@ -1,6 +1,7 @@
 package com.back.coffeeprod.domain.oauth;
 
 import com.back.coffeeprod.global.common.CommonResponse;
+import com.back.coffeeprod.domain.member.service.MemberEmail;
 import com.back.coffeeprod.global.exception.*;
 import com.back.coffeeprod.global.security.auth.CustomUserDetails;
 import jakarta.servlet.http.*;
@@ -23,9 +24,21 @@ public class OAuthController {
     }
     public record Start(@NotNull Intent purpose,Boolean reauthenticate,String currentPassword,String confirmation) { }
     public enum Intent { LOGIN, LINK, WITHDRAW }
-    public record Signup(@NotBlank @Email @Size(max=100) String email,@NotBlank @Size(max=50) String name,@NotBlank @Size(max=50) String nickname,String grant) { }
-    public record SendEmail(@NotBlank @Email @Size(max=100) String email) { }
-    public record VerifyEmail(@NotBlank @Email @Size(max=100) String email,@Pattern(regexp="[0-9]{6}") @NotNull String code) { }
+    public record Signup(@NotBlank @Email @Size(max=100) String email,@NotBlank @Size(max=50) String name,@NotBlank @Size(max=50) String nickname,String grant) {
+        public Signup {
+            email = MemberEmail.normalize(email);
+        }
+    }
+    public record SendEmail(@NotBlank @Email @Size(max=100) String email) {
+        public SendEmail {
+            email = MemberEmail.normalize(email);
+        }
+    }
+    public record VerifyEmail(@NotBlank @Email @Size(max=100) String email,@Pattern(regexp="[0-9]{6}") @NotNull String code) {
+        public VerifyEmail {
+            email = MemberEmail.normalize(email);
+        }
+    }
     public record Consent(@AssertTrue boolean confirmed) { }
     private Long memberId(CustomUserDetails user){return user==null?null:user.getMember().getId();}
     @ModelAttribute
@@ -59,7 +72,7 @@ public class OAuthController {
     }
     @PostMapping("/signup")
     public CommonResponse<?> signup(@Valid @RequestBody Signup body,HttpServletRequest r) {
-        return CommonResponse.success(accounts.signup(flow.transaction(r),flow.ready(r),body.email().trim(),body.name().trim(),body.nickname().trim(),body.grant()));
+        return CommonResponse.success(accounts.signup(flow.transaction(r),flow.ready(r),body.email(),body.name().trim(),body.nickname().trim(),body.grant()));
     }
     private String signupTransaction(HttpServletRequest r) {
         var tx=flow.ready(r);accounts.requireSignupCandidate(tx);
@@ -67,12 +80,12 @@ public class OAuthController {
     }
     @PostMapping("/email/send")
     public CommonResponse<?> send(@Valid @RequestBody SendEmail body,HttpServletRequest r) {
-        verification.send(EmailVerificationService.Purpose.OAUTH_SIGNUP_EMAIL,body.email().trim(),signupTransaction(r),r.getRemoteAddr());
+        verification.send(EmailVerificationService.Purpose.OAUTH_SIGNUP_EMAIL,body.email(),signupTransaction(r),r.getRemoteAddr());
         return CommonResponse.success(Map.of("sent",true));
     }
     @PostMapping("/email/verify")
     public CommonResponse<?> verify(@Valid @RequestBody VerifyEmail body,HttpServletRequest r) {
-        String grant=verification.verify(EmailVerificationService.Purpose.OAUTH_SIGNUP_EMAIL,body.email().trim(),signupTransaction(r),body.code());
+        String grant=verification.verify(EmailVerificationService.Purpose.OAUTH_SIGNUP_EMAIL,body.email(),signupTransaction(r),body.code());
         return CommonResponse.success(Map.of("grant",grant));
     }
     @PostMapping("/link")

@@ -2,7 +2,16 @@ package com.back.coffeeprod.global.media;
 
 import com.back.coffeeprod.domain.member.entity.Member;
 import com.back.coffeeprod.domain.member.repository.MemberRepository;
+import com.back.coffeeprod.domain.cart.entity.GrindType;
 import com.back.coffeeprod.domain.oauth.AuthStore;
+import com.back.coffeeprod.domain.order.entity.OrderItem;
+import com.back.coffeeprod.domain.order.entity.Orders;
+import com.back.coffeeprod.domain.order.repository.OrderRepository;
+import com.back.coffeeprod.domain.product.entity.Category;
+import com.back.coffeeprod.domain.product.entity.Product;
+import com.back.coffeeprod.domain.product.entity.RoastLevel;
+import com.back.coffeeprod.domain.product.repository.CategoryRepository;
+import com.back.coffeeprod.domain.product.repository.ProductRepository;
 import com.back.coffeeprod.domain.oauth.OAuthAccountService;
 import com.back.coffeeprod.domain.oauth.SocialAccount;
 import com.back.coffeeprod.domain.oauth.SocialAccountRepository;
@@ -48,6 +57,8 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -99,11 +110,23 @@ class ImageApiIntegrationTest {
         final AtomicInteger puts = new AtomicInteger();
         volatile int failOnPut;
         volatile boolean failDelete;
+        volatile CyclicBarrier synchronizeReviewPuts;
 
         public boolean enabled(ImageKind kind) { return true; }
 
         public void put(ImageKind kind, String key, byte[] bytes) {
             files.put(key, bytes);
+            var barrier = synchronizeReviewPuts;
+            if (kind == ImageKind.REVIEW && barrier != null) {
+                try {
+                    barrier.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                } catch (java.util.concurrent.BrokenBarrierException | java.util.concurrent.TimeoutException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
             if (puts.incrementAndGet() == failOnPut) {
                 throw new CustomException(ErrorCode.IMAGE_STORAGE_UNAVAILABLE);
             }
@@ -139,12 +162,16 @@ class ImageApiIntegrationTest {
     @Autowired OAuthAccountService oauth;
     @Autowired SocialAccountRepository accounts;
     @Autowired AuthStore auth;
+    @Autowired CategoryRepository categories;
+    @Autowired ProductRepository products;
+    @Autowired OrderRepository orders;
     @LocalServerPort int port;
 
     @BeforeEach
     void resetStorageFailures() {
         storage.failOnPut = 0;
         storage.failDelete = false;
+        storage.synchronizeReviewPuts = null;
     }
 
     @Test void privateImageUsesCurrentMemberAndReencodesAndDeletes() throws Exception {
@@ -249,6 +276,153 @@ class ImageApiIntegrationTest {
         }
         assertTrue(storage.files.containsKey(liveKey));
         assertFalse(storage.files.containsKey(unknown));
+    }
+
+    @Test void reviewMultipartPreservesOrderAndLegacyJsonAndPublicRead() throws Exception {
+        var buyer = member(false);
+        var other = member(false);
+        var product = product();
+        purchase(buyer, product);
+        String path = productReviews(product);
+        byte[] portrait = png(980, 1960, Color.BLUE);
+        byte[] small = png(32, 16, Color.GREEN);
+        assertEquals(401, multipart("POST", path, null, reviewPayload(), "images", List.of(small)).statusCode());
+        assertEquals(403, multipart("POST", path, token(other), reviewPayload(), "images", List.of(small)).statusCode());
+        assertEquals(400, multipart("POST", path, token(buyer), reviewPayload(), "images",
+                List.of(small, small, small, small)).statusCode());
+
+        var created = data(multipart("POST", path, token(buyer), reviewPayload(), "images", List.of(portrait, small)), 201);
+        long reviewId = created.path("id").asLong();
+        var attachments = created.path("images");
+        assertEquals(2, attachments.size());
+        String firstUrl = attachments.get(0).path("url").asText();
+        String secondUrl = attachments.get(1).path("url").asText();
+        var photo = request("GET", firstUrl, null, null, null);
+        assertEquals(200, photo.statusCode());
+        assertEquals("image/jpeg", photo.headers().firstValue("Content-Type").orElseThrow());
+        assertEquals("no-store", photo.headers().firstValue("Cache-Control").orElseThrow());
+        var resized = ImageIO.read(new ByteArrayInputStream(photo.body()));
+        assertEquals(640, resized.getWidth());
+        assertEquals(1280, resized.getHeight());
+        assertEquals(attachments, data(request("GET", path, null, null, null), 200).path("content").get(0).path("images"));
+
+        String edit = reviewPath(reviewId);
+        var legacy = data(json("PUT", edit, buyer, Map.of("rating", 3, "content", "JSON 수정")), 200);
+        assertEquals(attachments, legacy.path("images"));
+        assertEquals("JSON 수정", legacy.path("content").asText());
+        assertEquals(403, multipart("PUT", edit, token(other), reviewPayload(), "images", List.of(small)).statusCode());
+        assertEquals(400, multipart("PUT", edit, token(buyer),
+                Map.of("rating", 4, "content", "잘못된 제거", "removedImageIds", List.of(Long.MAX_VALUE)), "images", List.of()).statusCode());
+        var changed = data(multipart("PUT", edit, token(buyer),
+                Map.of("rating", 4, "content", "첨부 수정", "removedImageIds", List.of(attachments.get(0).path("id").asLong())),
+                "images", List.of(small)), 200).path("images");
+        assertEquals(2, changed.size());
+        assertEquals(secondUrl, changed.get(0).path("url").asText());
+        assertEquals(404, request("GET", firstUrl, null, null, null).statusCode());
+
+        jdbc.update("update product set status = 'HIDDEN' where product_id = ?", product.getId());
+        assertEquals(404, request("GET", secondUrl, null, null, null).statusCode());
+        jdbc.update("update product set status = 'ON_SALE' where product_id = ?", product.getId());
+        String key = jdbc.queryForObject("select object_key from review_image where image_id = ?", String.class,
+                changed.get(0).path("id").asLong());
+        assertEquals(200, request("DELETE", edit, token(buyer), null, null).statusCode());
+        assertEquals(404, request("GET", secondUrl, null, null, null).statusCode());
+        assertEquals("RETIRED", state(key));
+        objects.cleanup(ImageKind.REVIEW);
+        assertFalse(storage.files.containsKey(key));
+    }
+
+    @Test void reviewFailedUploadAndConcurrentChangesDoNotExceedLimit() throws Exception {
+        var buyer = member(false);
+        var product = product();
+        purchase(buyer, product);
+        var original = data(json("POST", productReviews(product), buyer, reviewPayload()), 201);
+        assertTrue(original.path("images").isEmpty());
+        assertTrue(original.path("images").isArray());
+        String edit = reviewPath(original.path("id").asLong());
+        byte[] image = png(40, 20, Color.BLUE);
+        storage.failOnPut = storage.puts.get() + 2;
+        assertEquals(503, multipart("PUT", edit, token(buyer),
+                Map.of("content", "저장되면 안 되는 본문", "rating", 1), "images", List.of(image, image)).statusCode());
+        var unchanged = data(request("GET", productReviews(product), null, null, null), 200).path("content").get(0);
+        assertEquals(original.path("content"), unchanged.path("content"));
+        assertEquals(original.path("rating"), unchanged.path("rating"));
+        assertTrue(unchanged.path("images").isEmpty());
+        for (String key : jdbc.queryForList("select object_key from image_object where kind='REVIEW' and state='PREPARED'", String.class)) {
+            expire(key);
+            objects.cleanup(ImageKind.REVIEW);
+            assertFalse(storage.files.containsKey(key));
+        }
+        storage.failOnPut = 0;
+
+        data(multipart("PUT", edit, token(buyer), reviewPayload(), "images", List.of(image, image)), 200);
+        storage.synchronizeReviewPuts = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> multipart("PUT", edit, token(buyer), reviewPayload(), "images", List.of(image)).statusCode());
+            var second = pool.submit(() -> multipart("PUT", edit, token(buyer), reviewPayload(), "images", List.of(image)).statusCode());
+            assertEquals(List.of(200, 400), java.util.stream.Stream.of(first.get(), second.get()).sorted().toList());
+        } finally {
+            storage.synchronizeReviewPuts = null;
+        }
+        var current = data(request("GET", productReviews(product), null, null, null), 200).path("content").get(0);
+        assertEquals(3, current.path("images").size());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void reviewPhotosDisappearAfterEitherWithdrawalWhileReviewRemains(boolean social) throws Exception {
+        var buyer = member(social);
+        var product = product();
+        purchase(buyer, product);
+        var before = data(multipart("POST", productReviews(product), token(buyer), reviewPayload(),
+                "images", List.of(png(20, 20, Color.RED))), 201);
+        String url = before.path("images").get(0).path("url").asText();
+        long imageId = before.path("images").get(0).path("id").asLong();
+        String key = jdbc.queryForObject("select object_key from review_image where image_id = ?", String.class, imageId);
+        if (social) {
+            withdrawOAuth(buyer);
+        } else {
+            assertEquals(200, json("DELETE", "/api/v1/members/me", buyer, Map.of("currentPassword", PASSWORD)).statusCode());
+        }
+        assertEquals(404, request("GET", url, null, null, null).statusCode());
+        var after = data(request("GET", productReviews(product), null, null, null), 200).path("content").get(0);
+        assertEquals(before.path("content"), after.path("content"));
+        assertEquals(before.path("rating"), after.path("rating"));
+        assertEquals(0, after.path("images").size());
+        assertEquals("RETIRED", state(key));
+    }
+
+    private Product product() {
+        String id = UUID.randomUUID().toString();
+        var category = categories.saveAndFlush(Category.builder().name(id).build());
+        return products.saveAndFlush(Product.builder().category(category).sku("REV-" + id).weightGrams(200)
+                .name("리뷰 원두").price(15000).stockQuantity(20).roastLevel(RoastLevel.MEDIUM).build());
+    }
+
+    private void purchase(Member buyer, Product product) {
+        var order = Orders.builder().member(buyer).tossOrderId(UUID.randomUUID().toString())
+                .productTotalPrice(15000).deliveryFee(3000).totalPrice(18000).usedMileage(0)
+                .deliveryAddress("서울").build();
+        order.markAsPaid(0);
+        order.getOrderItems().add(OrderItem.builder().orders(order).product(product).orderPrice(15000)
+                .quantity(1).grindType(GrindType.WHOLE_BEAN).build());
+        orders.saveAndFlush(order);
+    }
+
+    private String productReviews(Product product) {
+        return "/api/v1/products/" + product.getId() + "/reviews";
+    }
+
+    private String reviewPath(long id) {
+        return "/api/v1/reviews/" + id;
+    }
+
+    private Map<String, Object> reviewPayload() {
+        return Map.of("content", "리뷰 본문", "rating", 5);
+    }
+
+    private HttpResponse<byte[]> json(String method, String path, Member member, Object body) throws Exception {
+        return request(method, path, token(member), "application/json", JSON.writeValueAsBytes(body));
     }
 
     private void withdrawOAuth(Member member) {

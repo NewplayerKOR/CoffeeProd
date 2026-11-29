@@ -78,6 +78,7 @@ public class SecurityConfig {
                                 "/actuator/health",
                                 "/actuator/prometheus"
                         ).permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/auth/check-email").permitAll()
                         // 인증 없이 접근할 인증 API를 설정함
                         .requestMatchers(
                                 "/api/v1/auth/signup",
@@ -95,6 +96,7 @@ public class SecurityConfig {
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/products/**",
+                                "/api/v1/reviews/{reviewId}/images/{imageId}",
                                 "/api/v1/categories/**",
                                 "/api/v1/coffee-profiles/**",
                                 "/api/v1/processing-methods/**",

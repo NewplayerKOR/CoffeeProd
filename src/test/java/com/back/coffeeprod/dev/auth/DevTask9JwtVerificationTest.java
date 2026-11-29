@@ -64,7 +64,8 @@ class DevTask9JwtVerificationTest {
         var repository = mock(MemberRepository.class); when(repository.findById(id)).thenReturn(Optional.of(member(id)));
         var storage = mock(RefreshTokenService.class);
         when(storage.isValid(id, refresh)).thenReturn(true);
-        return new MemberService(repository, mock(PasswordEncoder.class), jwt, storage, mock(com.back.coffeeprod.domain.member.service.ProfileImages.class));
+        return new MemberService(repository, mock(PasswordEncoder.class), jwt, storage, mock(com.back.coffeeprod.domain.member.service.ProfileImages.class),
+                mock(com.back.coffeeprod.domain.review.service.ReviewImages.class));
     }
     MemberDto.RefreshRequest request(String token) {
         var result = new MemberDto.RefreshRequest(); ReflectionTestUtils.setField(result, "refreshToken", token); return result;

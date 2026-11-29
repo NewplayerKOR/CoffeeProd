@@ -2,6 +2,7 @@ package com.back.coffeeprod.domain.member.controller;
 
 import com.back.coffeeprod.domain.member.dto.MemberDto;
 import com.back.coffeeprod.domain.member.service.MemberService;
+import com.back.coffeeprod.domain.member.service.SignupEmailService;
 import com.back.coffeeprod.global.common.CommonResponse;
 import com.back.coffeeprod.global.security.auth.CustomUserDetails;
 import io.swagger.v3.oas.annotations.Operation;
@@ -12,6 +13,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.CacheControl;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -22,7 +24,7 @@ import org.springframework.web.bind.annotation.*;
 public class AuthController {
 
     private final MemberService memberService;
-    private final com.back.coffeeprod.domain.member.service.SignupEmailService signupEmailService;
+    private final SignupEmailService signupEmailService;
 
     // 회원가입
     @Operation(summary = "회원가입", description = "이메일 인증 권한, 비밀번호, 이름, 닉네임으로 회원가입합니다.")
@@ -35,7 +37,7 @@ public class AuthController {
             @Valid @RequestBody MemberDto.SignupRequest request) {
 
         signupEmailService.consume(request.getEmail(), request.getTransactionId(), request.getGrant());
-        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(CommonResponse.success(memberService.join(request)));
     }
 
@@ -93,6 +95,12 @@ public class AuthController {
 
         memberService.logout(userDetails.getMember().getId());
         return ResponseEntity.ok(CommonResponse.success(200, "로그아웃 되었습니다."));
+    }
+
+    @GetMapping("/check-email")
+    public ResponseEntity<CommonResponse<Void>> retiredEmailCheck() {
+        return ResponseEntity.status(410).cacheControl(CacheControl.noStore())
+                .body(CommonResponse.error(410, "회원가입 이메일 인증을 이용해 주세요."));
     }
 
 }

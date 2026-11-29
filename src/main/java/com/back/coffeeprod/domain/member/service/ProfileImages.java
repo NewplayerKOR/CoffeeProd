@@ -8,6 +8,7 @@ import com.back.coffeeprod.global.exception.ErrorCode;
 import com.back.coffeeprod.global.media.ImageKind;
 import com.back.coffeeprod.global.media.ImageObjects;
 import com.back.coffeeprod.global.media.ImageTransformer;
+import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -19,13 +20,13 @@ import java.util.Objects;
 @Service
 public class ProfileImages {
     private final MemberRepository members;
-    private final jakarta.persistence.EntityManager entityManager;
+    private final EntityManager entityManager;
     private final ImageObjects objects;
     private final ImageTransformer transformer;
     private final TransactionTemplate transactions;
 
     public ProfileImages(MemberRepository members, ImageObjects objects, ImageTransformer transformer,
-                         PlatformTransactionManager manager, jakarta.persistence.EntityManager entityManager) {
+                         PlatformTransactionManager manager, EntityManager entityManager) {
         this.members = members;
         this.entityManager = entityManager;
         this.objects = objects;
@@ -35,10 +36,14 @@ public class ProfileImages {
 
     public byte[] read(long memberId) {
         String key = currentKey(memberId);
-        byte[] jpeg = objects.read(ImageKind.PROFILE, key);
-        if (!Objects.equals(key, currentKey(memberId))) {
-            throw notFound();
+        byte[] jpeg;
+        try {
+            jpeg = objects.read(ImageKind.PROFILE, key);
+        } catch (CustomException failure) {
+            requireCurrentKey(memberId, key);
+            throw failure;
         }
+        requireCurrentKey(memberId, key);
         return jpeg;
     }
 
@@ -60,6 +65,12 @@ public class ProfileImages {
     public void removeForWithdrawal(Member member) {
         objects.retire(member.getProfileImageKey());
         member.setProfileImageKey(null);
+    }
+
+    private void requireCurrentKey(long memberId, String expected) {
+        if (!Objects.equals(expected, currentKey(memberId))) {
+            throw notFound();
+        }
     }
 
     private String currentKey(long memberId) {

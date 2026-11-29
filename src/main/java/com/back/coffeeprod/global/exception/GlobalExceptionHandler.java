@@ -52,6 +52,11 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(CommonResponse.error(error.getStatus(), error.getMessage()));
     }
 
+    @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<CommonResponse<Void>> handleUnsupportedContentType() {
+        return ResponseEntity.status(415).body(CommonResponse.error(415, "요청의 Content-Type을 확인해 주세요."));
+    }
+
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<CommonResponse<Void>> handleHttpMessageNotReadableException(
             HttpMessageNotReadableException e) {
