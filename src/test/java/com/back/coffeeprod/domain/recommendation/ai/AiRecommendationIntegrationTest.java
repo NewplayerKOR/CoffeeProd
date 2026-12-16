@@ -116,7 +116,12 @@ class AiRecommendationIntegrationTest {
         });
     }
 
-    @Test void requiredDecafIsSelectedBeforeCandidateLimit() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {
+            DECAF_REQUEST,
+            "산미가 적고 디카페인을 추천해줘"
+    })
+    void requiredDecafIsSelectedBeforeCandidateLimit(String preference) throws Exception {
         addProducts(false, 19, 3, ProductStatus.ON_SALE);
         addProducts(true, 1, 0, ProductStatus.ON_SALE);
         addProducts(true, 1, 3, ProductStatus.HIDDEN);
@@ -135,13 +140,61 @@ class AiRecommendationIntegrationTest {
             return new AiModel.Result(selection(selectedId).replace("BODY", "DECAF"), true, new AiModel.Usage(1000, 300));
         };
 
-        var response = recommend(DECAF_REQUEST);
+        var response = recommend(preference);
         assertEquals(200, response.statusCode());
         var item = JSON.readTree(response.body()).path("data").get(0);
         assertEquals(decafIds.getFirst().longValue(), item.path("productId").asLong());
         assertEquals("디카페인 원두", item.path("reasons").get(1).asText());
         assertEquals(decafIds.subList(0, 20), sentCandidates);
         assertEquals(sentCandidates, sentDecafCandidates);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"디카페인이면 좋아요. 산미는 적었으면 해요.", "밤에 마실 산미 적은 커피 추천해줘"})
+    void preferredDecafIncludesDecafAndRegularCandidatesWithinLimit(String preference) throws Exception {
+        addProducts(false, 25, 3, ProductStatus.ON_SALE);
+        var decafIds = addProducts(true, 7, 3, ProductStatus.ON_SALE);
+        var sentDecaf = new ArrayList<Long>();
+        var sentRegular = new ArrayList<Long>();
+        responder = input -> {
+            for (var candidate : JSON.readTree(input).path("candidates")) {
+                long id = candidate.path("productId").asLong();
+                if (candidate.path("decaf").asBoolean()) {
+                    sentDecaf.add(id);
+                } else {
+                    sentRegular.add(id);
+                }
+            }
+            return new AiModel.Result(selection(sentDecaf.getFirst()).replace("BODY", "DECAF"), true, new AiModel.Usage(1000, 300));
+        };
+
+        var response = recommend(preference);
+        assertEquals(200, response.statusCode());
+        assertEquals(decafIds, sentDecaf);
+        assertEquals(13, sentRegular.size());
+        assertEquals(20, sentDecaf.size() + sentRegular.size());
+        assertEquals(decafIds.getFirst().longValue(), JSON.readTree(response.body()).path("data").get(0).path("productId").asLong());
+    }
+
+    @Test void excludedDecafFiltersBeforeAndAfterModelCall() throws Exception {
+        long decaf = addProducts(true, 1, 3, ProductStatus.ON_SALE).getFirst();
+        var sentIds = new ArrayList<Long>();
+        responder = input -> {
+            for (var candidate : JSON.readTree(input).path("candidates")) {
+                sentIds.add(candidate.path("productId").asLong());
+                assertFalse(candidate.path("decaf").asBoolean());
+            }
+            new TransactionTemplate(transactions).executeWithoutResult(transaction ->
+                    em.createQuery("update CoffeeProfile c set c.decaf = true where c.id = " +
+                                    "(select p.coffeeProfile.id from Product p where p.id = :productId)")
+                            .setParameter("productId", productId).executeUpdate());
+            return new AiModel.Result(selection(productId), true, new AiModel.Usage(1000, 300));
+        };
+
+        var response = recommend("디카페인은 제외하고 산미 적은 커피 추천해줘");
+        assertEquals(502, response.statusCode());
+        assertFalse(sentIds.contains(decaf));
+        assertTrue(sentIds.contains(productId));
     }
 
     @Test void missingRequiredDecafSkipsModelAndQuota() throws Exception {
@@ -313,7 +366,7 @@ class AiRecommendationIntegrationTest {
         new TransactionTemplate(transactions).execute(s->{var original=products.findById(productId).orElseThrow();for(int i=0;i<25;i++){
             var p=Product.builder().category(original.getCategory()).coffeeProfile(i==0?null:original.getCoffeeProfile()).sku(UUID.randomUUID().toString()).name("후보").price(1000).stockQuantity(i==1?0:2).weightGrams(200).roastLevel(RoastLevel.MEDIUM).build();
             if(i==2)p.updateStatus(ProductStatus.HIDDEN);em.persist(p);}return null;});
-        var candidates=catalog.candidates(member.getId(), false);assertEquals(20,candidates.size());assertTrue(candidates.stream().allMatch(c->c.productId()>0));
+        var candidates=catalog.candidates(member.getId(), AiDecafRequirement.Mode.NONE);assertEquals(20,candidates.size());assertTrue(candidates.stream().allMatch(c->c.productId()>0));
     }
     @Test void rollingWindowPrunesOldCallsButNotRecentCalls() {
         long now=System.currentTimeMillis();String key="ai:{quota}:minute:1";

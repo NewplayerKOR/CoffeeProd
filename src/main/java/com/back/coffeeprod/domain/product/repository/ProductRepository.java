@@ -94,10 +94,10 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
             SELECT p FROM Product p JOIN p.coffeeProfile c
             WHERE p.status = com.back.coffeeprod.domain.product.entity.ProductStatus.ON_SALE
               AND p.stockQuantity > 0
-              AND (:decafRequired = false OR c.decaf = true)
+              AND (:decaf IS NULL OR c.decaf = :decaf)
             ORDER BY p.id
             """)
-    List<Product> findAiCandidates(@Param("decafRequired") boolean decafRequired, Pageable pageable);
+    List<Product> findAiCandidates(@Param("decaf") Boolean decaf, Pageable pageable);
 
     @Query("""
             SELECT new com.back.coffeeprod.domain.product.repository.AiAvailableProductRow(
@@ -108,11 +108,11 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
             WHERE p.id IN :ids
               AND p.status = com.back.coffeeprod.domain.product.entity.ProductStatus.ON_SALE
               AND p.stockQuantity > 0
-              AND (:decafRequired = false OR c.decaf = true)
+              AND (:decaf IS NULL OR c.decaf = :decaf)
             """)
     List<AiAvailableProductRow> findAiAvailable(
             @Param("ids") List<Long> ids,
-            @Param("decafRequired") boolean decafRequired
+            @Param("decaf") Boolean decaf
     );
 
     // 특정 카테고리에 연결된 상품 존재 여부를 확인함
